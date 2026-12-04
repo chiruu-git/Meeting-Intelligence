@@ -1,102 +1,126 @@
-# AMIP · Autonomous Meeting Intelligence Platform
+<div align="center">
 
-**Turn meeting conversations into clear decisions and accountable follow-through.** AMIP is a four-person capstone project combining meeting transcription, structured Gemini analysis, searchable meeting memory, and task workflows in one dashboard.
+# 🎙️ AMIP
+### Autonomous Meeting Intelligence Platform
 
-<p align="center">
-  <img src="docs/screenshots/overview.jpg" alt="AMIP workspace overview dashboard" width="100%" />
+**From conversation to action: transcribe, understand, remember and follow through.**
+
+<p>
+  <img src="https://img.shields.io/badge/Python-3776AB?style=for-the-badge&logo=python&logoColor=white" alt="Python">
+  <img src="https://img.shields.io/badge/FastAPI-009688?style=for-the-badge&logo=fastapi&logoColor=white" alt="FastAPI">
+  <img src="https://img.shields.io/badge/React_19-20232A?style=for-the-badge&logo=react&logoColor=white" alt="React 19">
+  <img src="https://img.shields.io/badge/Vite-646CFF?style=for-the-badge&logo=vite&logoColor=white" alt="Vite">
+  <img src="https://img.shields.io/badge/Tailwind_CSS-0F766E?style=for-the-badge&logo=tailwindcss&logoColor=white" alt="Tailwind CSS">
+  <img src="https://img.shields.io/badge/SQLite-003B57?style=for-the-badge&logo=sqlite&logoColor=white" alt="SQLite">
+  <img src="https://img.shields.io/badge/Gemini-4F46E5?style=for-the-badge&logo=googlegemini&logoColor=white" alt="Gemini">
 </p>
 
-<p align="center">
-  React and FastAPI monorepo · Cross-platform local development · <a href="https://github.com/ArunKumarR55/Meeting-Intelligence">GitHub repository</a>
-</p>
+[Features](#-features) • [Architecture](#-architecture) • [Getting started](#-getting-started) • [Configuration](#-configuration) • [API](#-api-overview) • [Privacy](#-privacy)
 
-## What AMIP does
+<br>
 
-- **Transcribes meetings:** Upload a recording or share a browser tab’s audio for AssemblyAI transcription. Speaker labels and editable speaker names help organize who said what.
-- **Extracts meeting intelligence:** Gemini produces executive summaries, topics, timelines, action items, decisions, and project risks.
-- **Redacts sensitive transcript content:** PII and secret patterns are scrubbed locally before transcript text is sent to Gemini for analysis.
-- **Makes meeting history searchable:** ChromaDB stores transcript chunks; semantic search returns answers with meeting and timestamp citations.
-- **Tracks follow-through:** Review tasks, owners, deadlines, status, risks, and action-item drift across meetings. Update deadlines, close tasks, and sync dated tasks to connected calendars.
-- **Connects team workflows:** Send meeting minutes by email, configure overdue-task and risk reminders, and create or update linked issues in GitHub or Jira. Google and Microsoft calendar connections are supported.
-- **Adds voice and participation insights:** Review participation and speech metrics, and generate spoken meeting recaps.
+<img src="docs/screenshots/overview.jpg" alt="AMIP workspace overview" width="100%">
+
+</div>
+
+---
+
+## ✨ At a glance
+
+| 🎧 Capture | 🧠 Understand | 🔍 Remember | ✅ Follow through |
+| :---: | :---: | :---: | :---: |
+| Uploads and live tab audio | Summaries, tasks, decisions, risks | Cited answers across meetings | Drift tracking, reminders, integrations |
+
+## ✨ Features
+
+### 🎧 Meeting input
+- **Upload a recording:** MP3 or WAV in the web app, up to 500 MiB. The API also accepts AAC, FLAC, M4A, MP4, MPEG, MPGA, OGG and WebM. AssemblyAI transcribes it with language detection and speaker labels.
+- **Live meeting analysis:** share the meeting's browser tab with audio (optionally adding your microphone). A live transcript with speaker labels appears as people talk. Recording requires a consent checkbox. A WAV backup (up to 150 MB) can be downloaded, and failed processing can be retried.
+- **Minutes recipients:** save contacts and select who receives the minutes automatically after processing.
+
+### 🧠 Meeting intelligence
+- Executive summary and key topics
+- Action items with owner, due date and due time; relative dates such as "tomorrow" are resolved against the processing date
+- Decisions marked **Approved**, **Contested** or **Open Question**, with rationale
+- Project risks with severity (Low to Critical), mitigation and owner
+- A timeline of events (returned by the API; not currently shown in the web app)
+- Output validated against Pydantic schemas, with retries for temporary provider errors
 
 <details>
-  <summary><strong>Meeting intelligence view</strong></summary>
-  <br />
-  <img src="docs/screenshots/meeting-detail.png" alt="AMIP meeting detail with executive summary and spoken recap" width="100%" />
+<summary><b>📸 See the meeting intelligence view</b></summary>
+<br>
+<img src="docs/screenshots/meeting-detail.png" alt="Meeting detail view" width="100%">
 </details>
 
-## How it works
+### 🗣️ Speakers and participation
+- Speaker names inferred from self-introductions ("my name is …") and name-and-reply exchanges
+- Names can be edited and confirmed; matching task and risk owners are updated
+- Participation snapshot: word count, filler words ("um", "uh", "like"), estimated length and words per minute
+
+### 🔍 Meeting memory
+- Redacted transcripts are split into overlapping chunks and stored in ChromaDB
+- Ask questions across all meetings; answers cite the meeting and timestamp
+- Citations to excerpts that were not retrieved are rejected
+- The API can also restrict a query to one meeting
+
+### ✅ Follow-through
+- Edit deadlines, complete and reopen tasks
+- **Action drift:** new tasks are compared with earlier open ones using text similarity and owner match. Results are labelled as carried forward, changed, delayed or not mentioned (completed and blocked are also supported), and can be reviewed
+- **Risk register:** resolve and reopen risks
+- **Reminders:** scheduled email digests of overdue tasks and open risks, at most one per item, recipient and day
+
+### 🔗 Integrations
+- **Email:** meeting minutes with summary and action items, delivery report, and unsubscribe handling
+- **Google and Outlook Calendar:** OAuth sign-in, upcoming events (30 days), and task deadlines as events that update when the deadline changes. Tokens are stored encrypted
+- **GitHub Issues and Jira:** create an issue from a task; later deadline changes are pushed to it
+
+### 🧩 Other
+- Spoken recap of the executive summary (Edge TTS)
+- Delete a meeting with its transcript, memory index and uploaded recording. External issues and calendar events remain
+
+## 🏗️ Architecture
 
 ```mermaid
 flowchart LR
-    A[Uploaded recording] --> B[AssemblyAI prerecorded transcription]
-    C[Shared browser-tab audio] --> D[AssemblyAI live transcription]
-    B --> E[Local transcript redaction]
+    A[Uploaded recording] --> B[AssemblyAI prerecorded API]
+    C[Shared tab audio + microphone] --> D[AssemblyAI streaming]
+    B --> E[Local redaction]
     D --> E
-    E --> F[Gemini structured analysis]
-    F --> G[SQLite meeting records]
-    E --> H[ChromaDB meeting memory]
-    G --> I[Dashboard and follow-through]
-    H --> J[Semantic search and citations]
-    I --> K[Calendar, MOM email, GitHub and Jira]
+    E --> F[Gemini structured extraction]
+    F --> G[(SQLite)]
+    E --> H[(ChromaDB)]
+    H --> I[Cited answers via Gemini]
+    G --> J[Dashboard and follow-through]
+    J --> K[Email, Calendar, GitHub, Jira]
 ```
 
-Uploaded audio and live tab audio are sent to AssemblyAI for transcription. The resulting transcript is redacted locally before analysis by Gemini. Calendar, email, GitHub, Jira, AssemblyAI, and Gemini are external services; use them according to your institution’s and organization’s data policies.
-
-## Technology
-
-| Area | Technologies |
+| Area | Technology |
 | --- | --- |
 | Frontend | React 19, Vite, Tailwind CSS |
-| API and data | FastAPI, SQLAlchemy, SQLite, Alembic |
-| Audio transcription | AssemblyAI prerecorded API and Streaming v3 |
-| Structured analysis | Gemini 3.5 Flash-Lite through LiteLLM and Instructor, validated with Pydantic |
-| Meeting memory | ChromaDB semantic retrieval |
-| Integrations | Google Calendar, Microsoft Calendar, SMTP email, GitHub Issues, Jira |
-| Spoken recaps | Edge TTS |
+| Backend | FastAPI, Pydantic, SQLAlchemy, Alembic |
+| Storage | SQLite, ChromaDB, local files |
+| Speech-to-text | AssemblyAI (`universal-3-pro` for uploads, `u3-rt-pro` for live) |
+| LLM | Gemini (`gemini-3.5-flash-lite`) through LiteLLM and Instructor |
+| Text-to-speech | Edge TTS |
 
-## Run locally
+## 🚀 Getting started
 
-Run the backend and frontend in separate terminals. Python 3.11 or 3.12 and Node.js 20 or newer are recommended.
+Requirements: Python 3.11 or 3.12, Node.js 20+, an AssemblyAI API key and a Gemini API key. Live capture needs a current Chrome or Edge.
 
-### 1. Configure the backend
+### Backend
 
 ```bash
 cd backend
 python -m venv .venv
-```
-
-Activate the virtual environment:
-
-```bash
-# macOS / Linux
-source .venv/bin/activate
-
-# Windows PowerShell
-.venv\Scripts\Activate.ps1
-```
-
-Install dependencies:
-
-```bash
-python -m pip install --upgrade pip
-python -m pip install -r requirements.txt
-```
-
-Copy `backend/.env.example` to `backend/.env` and add the credentials you intend to use. From the repository root, run `cp backend/.env.example backend/.env` on macOS/Linux or `Copy-Item backend/.env.example backend/.env` in PowerShell. Set `ASSEMBLYAI_API_KEY` for audio transcription and `GEMINI_API_KEY` for meeting analysis. Other integrations are optional.
-
-Start the API from the `backend/` directory:
-
-```bash
+source .venv/bin/activate        # Windows: .venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+cp .env.example .env             # then fill in your keys
 python -m uvicorn app.main:app --reload --port 8000
 ```
 
-The interactive API reference is available at [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs).
+The database is created and migrated on startup. API docs: http://127.0.0.1:8000/docs
 
-### 2. Start the frontend
-
-In another terminal:
+### Frontend
 
 ```bash
 cd frontend
@@ -104,46 +128,76 @@ npm install
 npm run dev
 ```
 
-Open [http://localhost:5173](http://localhost:5173). Vite proxies `/api` requests to the local FastAPI server.
+Open http://localhost:5173.
 
-## Configuration guide
+## ⚙️ Configuration
 
-Create `backend/.env` from `backend/.env.example`; never commit that file or real credentials.
+Settings live in `backend/.env`.
 
-| Setting | Used for |
+| Variable | Purpose |
 | --- | --- |
-| `ASSEMBLYAI_API_KEY` | Uploaded audio, live transcription, and temporary browser tokens |
-| `GEMINI_API_KEY` | Meeting extraction and cited meeting-memory answers |
-| `HF_TOKEN` | Optional access to gated Hugging Face models, if enabled in your setup |
-| `SMTP_SERVER`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM_EMAIL` | Meeting minutes and reminder email |
-| `GOOGLE_CALENDAR_CLIENT_ID`, `GOOGLE_CALENDAR_CLIENT_SECRET` | Google Calendar OAuth and event sync |
-| `MICROSOFT_CALENDAR_CLIENT_ID`, `MICROSOFT_CALENDAR_CLIENT_SECRET` | Microsoft Calendar OAuth and event sync |
-| `CALENDAR_TOKEN_ENCRYPTION_KEY` | Encrypting saved calendar OAuth tokens; keep it stable |
-| `GITHUB_TOKEN` | GitHub issue creation |
-| `JIRA_BASE_URL`, `JIRA_EMAIL`, `JIRA_API_TOKEN`, `JIRA_PROJECT_KEY` | Jira issue creation and updates |
-| `REMINDERS_ENABLED`, `REMINDERS_INTERVAL_MINUTES`, `REMINDER_TIMEZONE` | Scheduled overdue-task and open-risk reminders |
+| `ASSEMBLYAI_API_KEY` | Required for transcription |
+| `GEMINI_API_KEY` | Required for analysis and memory answers |
+| `GEMINI_ANALYSIS_API_KEY`, `GEMINI_SEARCH_API_KEY` | Optional separate keys; fall back to `GEMINI_API_KEY` |
+| `SMTP_SERVER`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM_EMAIL`, `SMTP_USE_TLS` | Email |
+| `REMINDERS_ENABLED`, `REMINDERS_INTERVAL_MINUTES`, `REMINDER_TIMEZONE` | Reminders; timezone also applies to deadlines |
+| `AMIP_PUBLIC_BASE_URL`, `FRONTEND_BASE_URL` | Unsubscribe links and OAuth redirects |
+| `CALENDAR_TOKEN_ENCRYPTION_KEY` | Fernet key for calendar tokens |
+| `GOOGLE_CALENDAR_CLIENT_ID`, `GOOGLE_CALENDAR_CLIENT_SECRET` | Google Calendar |
+| `MICROSOFT_CALENDAR_CLIENT_ID`, `MICROSOFT_CALENDAR_CLIENT_SECRET`, `MICROSOFT_CALENDAR_TENANT` | Outlook Calendar |
+| `GITHUB_TOKEN` | GitHub Issues |
+| `JIRA_BASE_URL`, `JIRA_EMAIL`, `JIRA_API_TOKEN`, `JIRA_PROJECT_KEY`, `JIRA_ISSUE_TYPE` | Jira |
 
-See [`backend/.env.example`](backend/.env.example) for the complete list and callback URL notes. Calendar OAuth also requires matching redirect URLs in each provider’s developer console. Features whose credentials are omitted remain unavailable until configured.
+Generate the encryption key:
 
-## Repository map
-
-```text
-backend/   FastAPI application, services, database models, and migrations
-frontend/  React dashboard and API client
-data/      Local database, model cache, and generated development artifacts
-docs/      Architecture notes, module documentation, and screenshots
+```bash
+python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
 ```
 
-## Privacy and demo data
+OAuth redirect URI: `<AMIP_PUBLIC_BASE_URL>/api/v1/calendar/{google|microsoft}/callback`
 
-Meeting audio is sent to AssemblyAI for transcription. Transcript redaction runs locally before redacted text is sent to Gemini for analysis and memory answers. Calendar, email, GitHub, and Jira data is sent to the corresponding provider when those integrations are used. Keep credentials in `backend/.env`; use synthetic or approved recordings for demos; never commit recordings, transcripts, API keys, or OAuth tokens.
+## 🔌 API overview
 
-The screenshots in this README use synthetic example meeting data for demonstration.
+| Prefix | Purpose |
+| --- | --- |
+| `/api/v1/audio` | Upload and process recordings |
+| `/api/assemblyai` | Streaming token and live transcript processing |
+| `/api/v1/meetings` | List, view, delete, speaker names |
+| `/api/v1/rag` | Memory queries and spoken recap |
+| `/api/v1/follow-through` | Tasks, drift, risks, reminder status |
+| `/api/v1/workflows` | Recipients, minutes, unsubscribe, GitHub, Jira |
+| `/api/v1/calendar` | OAuth, events, task sync |
+| `/health` | Health check |
 
-## Project status
+## 📁 Project structure
 
-AMIP is an active academic capstone project. Integration availability depends on local setup and provider credentials. This repository is intended for development and demonstration; review applicable policies before processing real meeting data.
+```text
+backend/app/api/        REST endpoints
+backend/app/services/   Audio, analytics, memory, integrations, workflows, voice
+backend/app/db/         Database models
+backend/migrations/     Alembic migrations
+backend/tests/          Unit and integration tests
+frontend/src/           React app, components and API client
+docs/                   Notes and screenshots
+```
 
-## Team
+Tests: `pip install -r requirements-dev.txt`, then `pytest` from `backend/`.
 
-Built by a four-person project team at **The National Institute of Engineering**. Contributions, bug reports, and project feedback are welcome through GitHub.
+## 🔒 Privacy
+
+- Audio is sent to AssemblyAI.
+- Passwords, API keys, tokens, card numbers and phone numbers are redacted by pattern matching before the transcript is stored, indexed or sent to Gemini. **Names, email addresses and other personal details are not redacted.**
+- The summary is sent to Microsoft's speech service when a spoken recap is generated.
+- Uploaded recordings are kept on disk under `data/uploads/` until the meeting is deleted.
+
+## ⚠️ Limitations
+
+- No user authentication; intended for local, single-workspace use
+- No bot joins meetings; live capture relies on browser tab sharing
+- Words per minute and meeting length are estimates based on an assumed 150 words per minute
+- Timeline and decision timestamps are model estimates, as the model receives no timing data
+- Redaction is regex-based and not exhaustive
+
+## 👥 Team
+
+A four-person major project at The National Institute of Engineering, Mysuru.
