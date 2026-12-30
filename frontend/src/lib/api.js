@@ -180,6 +180,17 @@ export function exportToJira(actionItemId) {
   });
 }
 
+export function exportToNotion(actionItemId) {
+  if (!Number.isInteger(Number(actionItemId)) || Number(actionItemId) <= 0) {
+    throw new TypeError("A valid action item ID is required.");
+  }
+  return request("/workflows/export/notion", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ action_item_id: Number(actionItemId) }),
+  });
+}
+
 export function getActionItemDrift() {
   return request("/follow-through/drift");
 }
@@ -244,6 +255,13 @@ export function getCalendarEvents(provider) {
     throw new TypeError("Calendar provider must be google or microsoft.");
   }
   return request(`/calendar/${provider}/events`);
+}
+
+export function getCalendarEvent(provider, eventId) {
+  if (!["google", "microsoft"].includes(provider) || !eventId) {
+    throw new TypeError("A calendar provider and event ID are required.");
+  }
+  return request(`/calendar/${provider}/events/${encodeURIComponent(eventId)}`);
 }
 
 export function connectCalendar(provider) {

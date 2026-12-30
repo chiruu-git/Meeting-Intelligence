@@ -17,6 +17,11 @@ from app.services.integrations.calendar_service import CalendarConfigurationErro
 from app.services.workflows.jira_sync import update_jira_issue_deadline
 from app.services.workflows.ticket_sync import update_github_issue_deadline
 from app.services.workflows.action_item_drift import list_action_item_drift
+from app.services.integrations.notion_service import (
+    NotionConfigurationError,
+    NotionProviderError,
+    sync_action_item_to_notion,
+)
 
 
 def _today() -> date:
@@ -127,6 +132,7 @@ def get_followthrough_tasks(db: Session = Depends(get_db)) -> dict[str, object]:
                 "status": item.status.value if hasattr(item.status, "value") else item.status,
                 "meeting_id": meeting.id,
                 "meeting_title": meeting.title,
+                "notion_page_url": item.notion_page_url,
             }
             for item, meeting in rows
         ]
@@ -139,7 +145,11 @@ def update_action_item(
     request: ActionItemUpdateRequest,
     db: Session = Depends(get_db),
 ) -> dict[str, object]:
-    item = db.get(ActionItem, action_item_id)
+    item = db.scalar(
+        select(ActionItem)
+        .options(joinedload(ActionItem.meeting))
+        .where(ActionItem.id == action_item_id)
+    )
     if item is None:
         raise HTTPException(status_code=404, detail="Action item not found")
     supplied = request.model_fields_set
@@ -165,6 +175,19 @@ def update_action_item(
     calendar_warnings: list[str] = []
     calendar_sync_results: list[dict[str, object]] = []
     issue_warnings: list[str] = []
+    notion_warnings: list[str] = []
+    if (deadline_changed or "status" in supplied) and item.notion_page_id:
+        try:
+            notion_result = sync_action_item_to_notion(
+                item,
+                item.meeting.title if item.meeting else "AMIP action item",
+            )
+            item.notion_page_id = str(notion_result["notion_page_id"])
+            item.notion_page_url = str(notion_result["notion_page_url"])
+            db.commit()
+        except (NotionConfigurationError, NotionProviderError, TimeoutError) as error:
+            db.rollback()
+            notion_warnings.append(f"Notion task: {error}")
     if deadline_changed and item.due_date is not None:
         if item.external_ticket_url:
             token = settings.github_token.get_secret_value() if settings.github_token else None
@@ -212,9 +235,10 @@ def update_action_item(
         "status": item.status.value if hasattr(item.status, "value") else item.status,
         "external_ticket_url": item.external_ticket_url,
         "jira_issue_url": item.jira_issue_url,
+        "notion_page_url": item.notion_page_url,
         "calendar_sync_warnings": calendar_warnings,
         "calendar_sync_results": calendar_sync_results,
-        "sync_warnings": [*calendar_warnings, *issue_warnings],
+        "sync_warnings": [*calendar_warnings, *issue_warnings, *notion_warnings],
     }
 
 

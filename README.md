@@ -17,7 +17,7 @@
 - **Redacts sensitive transcript content:** PII and secret patterns are scrubbed locally before transcript text is sent to Gemini for analysis.
 - **Makes meeting history searchable:** ChromaDB stores transcript chunks; semantic search returns answers with meeting and timestamp citations.
 - **Tracks follow-through:** Review tasks, owners, deadlines, status, risks, and action-item drift across meetings. Update deadlines, close tasks, and sync dated tasks to connected calendars.
-- **Connects team workflows:** Send meeting minutes by email, configure overdue-task and risk reminders, and create or update linked issues in GitHub or Jira. Google and Microsoft calendar connections are supported.
+- **Connects team workflows:** Send meeting minutes by email, configure overdue-task and risk reminders, create or update linked issues in GitHub or Jira, and sync action items to Notion. Google and Microsoft calendar connections are supported.
 - **Adds voice and participation insights:** Review participation and speech metrics, and generate spoken meeting recaps.
 
 <details>
@@ -53,7 +53,7 @@ Uploaded audio and live tab audio are sent to AssemblyAI for transcription. The 
 | Audio transcription | AssemblyAI prerecorded API and Streaming v3 |
 | Structured analysis | Gemini 3.5 Flash-Lite through LiteLLM and Instructor, validated with Pydantic |
 | Meeting memory | ChromaDB semantic retrieval |
-| Integrations | Google Calendar, Microsoft Calendar, SMTP email, GitHub Issues, Jira |
+| Integrations | Google Calendar, Outlook Calendar, SMTP email, GitHub Issues, Jira, Notion |
 | Spoken recaps | Edge TTS |
 
 ## Run locally
@@ -121,9 +121,10 @@ Create `backend/.env` from `backend/.env.example`; never commit that file or rea
 | `CALENDAR_TOKEN_ENCRYPTION_KEY` | Encrypting saved calendar OAuth tokens; keep it stable |
 | `GITHUB_TOKEN` | GitHub issue creation |
 | `JIRA_BASE_URL`, `JIRA_EMAIL`, `JIRA_API_TOKEN`, `JIRA_PROJECT_KEY` | Jira issue creation and updates |
+| `NOTION_API_KEY`, `NOTION_DATA_SOURCE_ID` | Create and update task pages in a shared Notion database |
 | `REMINDERS_ENABLED`, `REMINDERS_INTERVAL_MINUTES`, `REMINDER_TIMEZONE` | Scheduled overdue-task and open-risk reminders |
 
-See [`backend/.env.example`](backend/.env.example) for the complete list and callback URL notes. Calendar OAuth also requires matching redirect URLs in each provider’s developer console. Features whose credentials are omitted remain unavailable until configured.
+See [`backend/.env.example`](backend/.env.example) for the complete list and callback URL notes. Calendar OAuth also requires matching redirect URLs in each provider’s developer console. For Notion, create an internal integration, grant it read/insert/update content capabilities, share the target database with it, and set the matching data source ID. Features whose credentials are omitted remain unavailable until configured.
 
 ## Repository map
 
@@ -136,7 +137,7 @@ docs/      Architecture notes, module documentation, and screenshots
 
 ## Privacy and demo data
 
-Meeting audio is sent to AssemblyAI for transcription. Transcript redaction runs locally before redacted text is sent to Gemini for analysis and memory answers. Calendar, email, GitHub, and Jira data is sent to the corresponding provider when those integrations are used. Keep credentials in `backend/.env`; use synthetic or approved recordings for demos; never commit recordings, transcripts, API keys, or OAuth tokens.
+Meeting audio is sent to AssemblyAI for transcription. Transcript redaction runs locally before redacted text is sent to Gemini for analysis and memory answers. Calendar, email, GitHub, Jira, and Notion data is sent to the corresponding provider when those integrations are used. Keep credentials in `backend/.env`; use synthetic or approved recordings for demos; never commit recordings, transcripts, API keys, or OAuth tokens.
 
 The screenshots in this README use synthetic example meeting data for demonstration.
 

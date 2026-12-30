@@ -18,6 +18,11 @@ from app.db.models.domain import ActionItem, Meeting, MomEmailRecipient, Unsubsc
 from app.services.integrations.email_sender import send_mom_emails
 from app.services.workflows.ticket_sync import push_task_to_github
 from app.services.workflows.jira_sync import create_jira_issue
+from app.services.integrations.notion_service import (
+    NotionConfigurationError,
+    NotionProviderError,
+    sync_action_item_to_notion,
+)
 
 
 logger = logging.getLogger(__name__)
@@ -34,6 +39,12 @@ class GitHubExportRequest(BaseModel):
 
 
 class JiraExportRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    action_item_id: int = Field(gt=0)
+
+
+class NotionExportRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
     action_item_id: int = Field(gt=0)
@@ -314,6 +325,51 @@ def export_action_item_to_jira(
         "jira_issue_key": issue["issue_key"],
         "jira_issue_url": issue["issue_url"],
         "already_synced": False,
+    }
+
+
+@router.post("/export/notion", summary="Create or update a Notion task for an action item")
+def export_action_item_to_notion(
+    request: NotionExportRequest,
+    db: Session = Depends(get_db),
+) -> dict[str, object]:
+    """Upsert an action item in Notion and persist the linked page identifiers."""
+    action_item = db.scalar(
+        select(ActionItem)
+        .options(selectinload(ActionItem.meeting))
+        .where(ActionItem.id == request.action_item_id)
+    )
+    if action_item is None:
+        raise HTTPException(status_code=404, detail="Action item not found")
+    try:
+        result = sync_action_item_to_notion(
+            action_item,
+            action_item.meeting.title if action_item.meeting else "AMIP action item",
+        )
+    except NotionConfigurationError as error:
+        raise HTTPException(status_code=503, detail=str(error)) from error
+    except TimeoutError as error:
+        raise HTTPException(status_code=504, detail="Notion did not respond before the request timed out") from error
+    except NotionProviderError as error:
+        logger.warning("Notion task sync failed for action item %s: %s", action_item.id, error)
+        raise HTTPException(status_code=502, detail=str(error)) from error
+
+    action_item.notion_page_id = result["notion_page_id"]
+    action_item.notion_page_url = result["notion_page_url"]
+    try:
+        db.commit()
+    except SQLAlchemyError as error:
+        db.rollback()
+        logger.exception("Notion task was synced but its page link could not be stored")
+        raise HTTPException(
+            status_code=500,
+            detail="Task was synced to Notion, but its page link could not be saved",
+        ) from error
+    return {
+        "action_item_id": action_item.id,
+        "notion_page_id": action_item.notion_page_id,
+        "notion_page_url": action_item.notion_page_url,
+        "updated": result["updated"],
     }
 
 

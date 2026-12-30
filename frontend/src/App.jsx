@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import AudioUploader from "./components/AudioUploader";
+import CalendarEventPreview from "./components/CalendarEventPreview";
 import FollowThrough from "./components/FollowThrough";
 import MeetingIntelligenceView from "./components/MeetingIntelligenceView";
 import { getMeetingDetails, getMeetings, getReminderStatus, queryRAG } from "./lib/api";
@@ -256,6 +257,7 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-[#f4f6fb] text-slate-900">
+      <CalendarEventPreview />
       <aside className="amip-sidebar z-30 border-b border-slate-200 text-white lg:fixed lg:inset-y-0 lg:left-0 lg:flex lg:w-[256px] lg:flex-col lg:border-b-0 lg:border-r lg:border-white/5">
         <div className="flex items-center justify-between px-4 py-4 lg:block lg:px-5 lg:pb-7 lg:pt-6"><Brand /><button type="button" onClick={() => navigate("upload")} className="amip-primary-action inline-flex h-10 items-center gap-2 rounded-xl px-3.5 text-xs font-semibold text-white shadow-lg shadow-indigo-950/20 transition lg:mt-7 lg:h-11 lg:w-full lg:justify-center"><Icon name="upload" className="h-4 w-4" /><span>New meeting</span></button></div>
         <nav aria-label="Main navigation" className="flex gap-1 overflow-x-auto px-3 pb-3 lg:flex-1 lg:flex-col lg:overflow-visible lg:px-3">

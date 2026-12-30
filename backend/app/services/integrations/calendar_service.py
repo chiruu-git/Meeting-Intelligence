@@ -5,7 +5,7 @@ import hashlib
 import re
 import secrets
 from datetime import date, datetime, timedelta, timezone
-from urllib.parse import quote, urlencode
+from urllib.parse import quote, urlencode, urlsplit
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import requests
@@ -19,6 +19,23 @@ from app.db.models.domain import ActionItem, CalendarConnection, CalendarOAuthSt
 
 PROVIDERS = {"google", "microsoft"}
 HTTP_TIMEOUT_SECONDS = 20
+
+
+def _microsoft_event_url(event_id: object, web_link: object) -> str | None:
+    """Build a current Outlook calendar-item URL from Graph's event response."""
+    if not isinstance(event_id, str) or not event_id:
+        return web_link if isinstance(web_link, str) and web_link else None
+    if not isinstance(web_link, str) or not web_link:
+        return None
+
+    host = (urlsplit(web_link).hostname or "").casefold()
+    if host == "outlook.live.com":
+        outlook_host = "outlook.live.com"
+    elif host in {"outlook.office365.com", "outlook.office.com"}:
+        outlook_host = "outlook.office365.com"
+    else:
+        return web_link
+    return f"https://{outlook_host}/calendar/item/{quote(event_id, safe='')}"
 
 
 class CalendarConfigurationError(RuntimeError):
@@ -312,6 +329,30 @@ def _provider_request(provider: str, method: str, endpoint: str, db: Session, **
     return payload if isinstance(payload, dict) else {}
 
 
+def get_calendar_event(provider: str, event_id: str, db: Session) -> dict[str, object]:
+    """Read an event from the connected account without relying on browser redirects."""
+    provider = _validate_provider(provider)
+    if not event_id or len(event_id) > 2048:
+        raise ValueError("A valid event ID is required")
+    encoded_id = quote(event_id, safe="")
+    if provider == "microsoft":
+        event = _provider_request(provider, "GET", f"https://graph.microsoft.com/v1.0/me/events/{encoded_id}", db,
+                                  headers={"Prefer": 'outlook.timezone="UTC"'})
+        return {
+            "id": event.get("id"), "subject": event.get("subject") or "Untitled event",
+            "start": event.get("start"), "end": event.get("end"), "all_day": bool(event.get("isAllDay")),
+            "location": (event.get("location") or {}).get("displayName"),
+            "web_url": _microsoft_event_url(event.get("id"), event.get("webLink")),
+            "provider": provider,
+        }
+    event = _provider_request(provider, "GET", f"https://www.googleapis.com/calendar/v3/calendars/primary/events/{encoded_id}", db)
+    return {
+        "id": event.get("id"), "subject": event.get("summary") or "Untitled event",
+        "start": event.get("start"), "end": event.get("end"),
+        "location": event.get("location"), "web_url": event.get("htmlLink"), "provider": provider,
+    }
+
+
 def list_upcoming_events(provider: str, db: Session, days: int = 30) -> list[dict[str, object]]:
     """Fetch a bounded next-days event window and normalize provider responses."""
     provider = _validate_provider(provider)
@@ -374,7 +415,7 @@ def list_upcoming_events(provider: str, db: Session, days: int = 30) -> list[dic
             "start": (item.get("start") or {}).get("dateTime"),
             "end": (item.get("end") or {}).get("dateTime"),
             "location": ((item.get("location") or {}).get("displayName") or ""),
-            "web_url": item.get("webLink"),
+            "web_url": _microsoft_event_url(item.get("id"), item.get("webLink")),
             "provider": provider,
         })
     return normalized
@@ -491,7 +532,10 @@ def push_action_item_deadline(provider: str, action_item: ActionItem, db: Sessio
             db,
             json=payload,
         )
-        existing_sync.event_url = updated.get("webLink") or existing_sync.event_url
+        existing_sync.event_url = _microsoft_event_url(
+            updated.get("id") or existing_sync.event_id,
+            updated.get("webLink") or existing_sync.event_url,
+        ) or existing_sync.event_url
         existing_sync.synced_at = utc_now()
         db.commit()
         return {
@@ -508,7 +552,11 @@ def push_action_item_deadline(provider: str, action_item: ActionItem, db: Sessio
         db,
         json=payload,
     )
-    result = {"provider": provider, "event_id": created.get("id"), "event_url": created.get("webLink")}
+    result = {
+        "provider": provider,
+        "event_id": created.get("id"),
+        "event_url": _microsoft_event_url(created.get("id"), created.get("webLink")),
+    }
     db.add(CalendarTaskSync(
         provider=provider,
         action_item_id=action_item.id,

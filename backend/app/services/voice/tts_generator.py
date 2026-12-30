@@ -4,7 +4,6 @@ import asyncio
 import hashlib
 import logging
 from pathlib import Path
-import re
 from uuid import uuid4
 
 import edge_tts
@@ -16,6 +15,19 @@ from app.services.audio_ingestion.pii_redactor import redact_pii
 BRIEFINGS_DIRECTORY = PROJECT_ROOT / "data" / "briefings"
 BRIEFING_VOICES = ("en-US-ChristopherNeural", "en-US-AriaNeural")
 MAX_SYNTHESIS_ATTEMPTS = 3
+SYNTHESIS_TIMEOUT_SECONDS = 30
+
+
+def _is_mp3(path: Path) -> bool:
+    """Reject empty or incomplete cache files before returning them to the player."""
+    try:
+        if path.stat().st_size < 128:
+            return False
+        with path.open("rb") as audio:
+            header = audio.read(3)
+        return header.startswith(b"ID3") or (len(header) >= 2 and header[0] == 0xFF and header[1] & 0xE0 == 0xE0)
+    except OSError:
+        return False
 
 logger = logging.getLogger(__name__)
 
@@ -34,7 +46,7 @@ async def generate_audio_briefing(summary_text: str, meeting_id: int) -> Path:
     BRIEFINGS_DIRECTORY.mkdir(parents=True, exist_ok=True)
     content_hash = hashlib.sha256(safe_summary.encode("utf-8")).hexdigest()[:16]
     output_path = BRIEFINGS_DIRECTORY / f"meeting_{meeting_id}_{content_hash}.mp3"
-    if output_path.is_file() and output_path.stat().st_size > 0:
+    if _is_mp3(output_path):
         return output_path
 
     temporary_path = BRIEFINGS_DIRECTORY / f".meeting_{meeting_id}_{uuid4().hex}.mp3"
@@ -44,9 +56,9 @@ async def generate_audio_briefing(summary_text: str, meeting_id: int) -> Path:
             voice = BRIEFING_VOICES[min(attempt, len(BRIEFING_VOICES) - 1)]
             try:
                 communicator = edge_tts.Communicate(text=safe_summary, voice=voice)
-                await communicator.save(str(temporary_path))
-                if not temporary_path.is_file() or temporary_path.stat().st_size == 0:
-                    raise RuntimeError("The speech provider returned an empty audio file")
+                await asyncio.wait_for(communicator.save(str(temporary_path)), SYNTHESIS_TIMEOUT_SECONDS)
+                if not _is_mp3(temporary_path):
+                    raise RuntimeError("The speech provider returned an invalid MP3 file")
                 temporary_path.replace(output_path)
                 return output_path
             except Exception as error:

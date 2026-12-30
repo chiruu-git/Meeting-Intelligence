@@ -1,10 +1,12 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import ActionItemControls from "./ActionItemControls";
+import { previewCalendarEvent } from "./CalendarEventPreview";
 import {
   connectCalendar,
   deleteMeeting,
   exportToGithub,
   exportToJira,
+  exportToNotion,
   getCalendarConnections,
   inferSpeakerIdentities,
   sendMomEmail,
@@ -27,14 +29,47 @@ function severityStyles(value) {
   return "bg-emerald-50 text-emerald-700 ring-emerald-600/10";
 }
 
-function SpokenRecap({ meetingId }) {
+function SpokenRecap({ meetingId, summary }) {
   const [audioUrl, setAudioUrl] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [speaking, setSpeaking] = useState(false);
+  const speechRun = useRef(0);
+  const canReadAloud = typeof window !== "undefined" && "speechSynthesis" in window && "SpeechSynthesisUtterance" in window;
 
   useEffect(() => () => {
     if (audioUrl) URL.revokeObjectURL(audioUrl);
   }, [audioUrl]);
+
+  useEffect(() => () => {
+    speechRun.current += 1;
+    if (canReadAloud) window.speechSynthesis.cancel();
+  }, [canReadAloud]);
+
+  function readAloud() {
+    if (!canReadAloud || !summary?.trim()) return;
+    const synth = window.speechSynthesis;
+    const run = ++speechRun.current;
+    synth.cancel();
+    if (speaking) { setSpeaking(false); return; }
+    setError("");
+    const parts = summary.match(/[^.!?]+[.!?]+|[^.!?]+$/g) || [summary];
+    const speakPart = (index) => {
+      if (run !== speechRun.current) return;
+      if (index >= parts.length) { setSpeaking(false); return; }
+      const utterance = new SpeechSynthesisUtterance(parts[index].trim());
+      utterance.onend = () => speakPart(index + 1);
+      utterance.onerror = () => {
+        if (run === speechRun.current) {
+          setSpeaking(false);
+          setError("Browser speech is unavailable. Check your device's speech settings.");
+        }
+      };
+      synth.speak(utterance);
+    };
+    setSpeaking(true);
+    speakPart(0);
+  }
 
   async function loadRecap() {
     setLoading(true);
@@ -67,13 +102,14 @@ function SpokenRecap({ meetingId }) {
     <div className="rounded-2xl bg-slate-50 p-4">
       <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">Spoken recap</p>
       {audioUrl
-        ? <audio className="mt-3 w-full" controls preload="metadata" src={audioUrl} onError={() => setError("The recap was generated, but this browser could not decode the audio.")}>
+        ? <audio className="mt-3 w-full" controls preload="metadata" src={audioUrl} onError={() => { setAudioUrl(""); setError("This browser could not decode the recap. Retry or use Read aloud."); }}>
           Your browser does not support the audio player.
         </audio>
         : <button type="button" onClick={() => void loadRecap()} disabled={loading} className="mt-3 inline-flex min-h-10 w-full items-center justify-center rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 hover:border-indigo-200 hover:bg-indigo-50 disabled:cursor-wait disabled:opacity-60">
           {loading ? "Generating spoken recap…" : "Generate spoken recap"}
         </button>}
       {error && <div role="alert" className="mt-3 rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs leading-5 text-rose-700"><p>{error}</p><button type="button" onClick={() => void loadRecap()} disabled={loading} className="mt-2 font-semibold underline disabled:opacity-60">{loading ? "Retrying…" : "Retry recap"}</button></div>}
+      {canReadAloud && summary?.trim() && <button type="button" onClick={readAloud} className="mt-2 text-xs font-semibold text-indigo-700 hover:underline">{speaking ? "Stop reading" : "Read aloud with device voice"}</button>}
     </div>
   );
 }
@@ -170,6 +206,9 @@ function TaskCard({ task, speakerIdentities, transcriptSegments, calendarConnect
   const [jiraIssueUrl, setJiraIssueUrl] = useState(task.jira_issue_url ?? "");
   const [jiraBusy, setJiraBusy] = useState(false);
   const [jiraError, setJiraError] = useState("");
+  const [notionPageUrl, setNotionPageUrl] = useState(task.notion_page_url ?? "");
+  const [notionBusy, setNotionBusy] = useState(false);
+  const [notionError, setNotionError] = useState("");
   const completed = String(task.status ?? "").toLowerCase() === "completed";
 
   async function syncTask(event) {
@@ -200,6 +239,19 @@ function TaskCard({ task, speakerIdentities, transcriptSegments, calendarConnect
     }
   }
 
+  async function syncTaskToNotion() {
+    setNotionBusy(true);
+    setNotionError("");
+    try {
+      const result = await exportToNotion(task.id);
+      setNotionPageUrl(result.notion_page_url);
+    } catch (syncError) {
+      setNotionError(syncError.message || "Could not sync this action item to Notion.");
+    } finally {
+      setNotionBusy(false);
+    }
+  }
+
   function handleActionItemUpdated(updated) {
     if (updated.calendar_sync_results?.length && typeof setCalendarResults === "function") {
       setCalendarResults((current) => ({
@@ -207,6 +259,7 @@ function TaskCard({ task, speakerIdentities, transcriptSegments, calendarConnect
         ...Object.fromEntries(updated.calendar_sync_results.map((result) => [`${result.provider}:${task.id}`, result])),
       }));
     }
+    if (updated.notion_page_url) setNotionPageUrl(updated.notion_page_url);
     onActionItemUpdated?.(updated);
   }
 
@@ -224,8 +277,10 @@ function TaskCard({ task, speakerIdentities, transcriptSegments, calendarConnect
           <ActionItemControls task={task} onUpdated={handleActionItemUpdated} />
           {issueUrl && <a href={issueUrl} target="_blank" rel="noreferrer" className="mt-2 inline-flex text-xs font-semibold text-indigo-600 hover:text-indigo-800">View GitHub issue ↗</a>}
           {jiraIssueUrl && <a href={jiraIssueUrl} target="_blank" rel="noreferrer" className="mt-2 ml-3 inline-flex text-xs font-semibold text-sky-700 hover:text-sky-900">View Jira issue ↗</a>}
+          {notionPageUrl && <a href={notionPageUrl} target="_blank" rel="noreferrer" className="mt-2 ml-3 inline-flex text-xs font-semibold text-stone-700 hover:text-stone-900">View Notion task ↗</a>}
           {error && <p role="alert" className="mt-2 text-xs text-rose-600">{error}</p>}
           {jiraError && <p role="alert" className="mt-2 text-xs text-rose-600">{jiraError}</p>}
+          {notionError && <p role="alert" className="mt-2 text-xs text-rose-600">{notionError}</p>}
           {showForm && (
             <form onSubmit={syncTask} className="mt-3 flex flex-col gap-2 sm:flex-row">
               <label className="sr-only" htmlFor={`repo-${task.id}`}>GitHub repository URL</label>
@@ -236,6 +291,7 @@ function TaskCard({ task, speakerIdentities, transcriptSegments, calendarConnect
           )}
           {!showForm && !issueUrl && <button type="button" onClick={() => setShowForm(true)} className="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-600 transition hover:border-indigo-200 hover:bg-indigo-50 hover:text-indigo-700">↗ Sync to GitHub</button>}
           {!jiraIssueUrl && <button type="button" onClick={() => void syncTaskToJira()} disabled={jiraBusy} className="mt-3 ml-2 inline-flex items-center gap-1.5 rounded-lg border border-sky-200 bg-sky-50 px-3 py-1.5 text-xs font-semibold text-sky-800 transition hover:bg-sky-100 disabled:cursor-wait disabled:opacity-60">{jiraBusy ? "Syncing to Jira…" : "↗ Sync to Jira"}</button>}
+          <button type="button" onClick={() => void syncTaskToNotion()} disabled={notionBusy} className="mt-3 ml-2 inline-flex items-center gap-1.5 rounded-lg border border-stone-200 bg-stone-50 px-3 py-1.5 text-xs font-semibold text-stone-700 transition hover:bg-stone-100 disabled:cursor-wait disabled:opacity-60">{notionBusy ? "Syncing to Notion…" : notionPageUrl ? "↻ Update Notion" : "↗ Sync to Notion"}</button>
           <div className="mt-3 border-t border-slate-100 pt-3">
             {task.due_date && !completed ? <>
               <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">Calendar deadline</p>
@@ -250,7 +306,7 @@ function TaskCard({ task, speakerIdentities, transcriptSegments, calendarConnect
                       <button type="button" onClick={() => void onSyncToCalendar(connection.provider, task.id)} disabled={calendarLoading || calendarBusy === key} className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-600 transition hover:border-sky-200 hover:bg-sky-50 hover:text-sky-800 disabled:cursor-wait disabled:opacity-60">
                         {calendarBusy === key ? "Updating…" : result?.updated ? `${connection.provider === "google" ? "Google" : "Outlook"} updated` : result ? (result.already_synced ? `Already in ${connection.provider === "google" ? "Google" : "Outlook"}` : "Added to calendar") : `Add to ${connection.provider === "google" ? "Google" : "Outlook"}`}
                       </button>
-                      {result?.event_url && <a href={result.event_url} target="_blank" rel="noreferrer" className="text-[11px] font-medium text-sky-700 hover:underline">View calendar event ↗</a>}
+                      {result?.event_id && <button type="button" onClick={() => previewCalendarEvent(connection.provider, result.event_id)} className="text-left text-[11px] font-medium text-sky-700 hover:underline">View calendar event</button>}
                       {syncError && <span role="alert" className="max-w-xs text-[11px] leading-4 text-rose-600">{syncError}</span>}
                     </div>;
                   }
@@ -480,7 +536,7 @@ export default function MeetingIntelligenceView({ meeting, loading = false, onBa
             <p className="mt-2 text-sm text-slate-500">Recorded {formatDate(meeting.date_recorded)}</p>
           </div>
           <div className="flex w-full shrink-0 flex-col gap-3 sm:w-72">
-          <SpokenRecap key={meeting.id} meetingId={meeting.id} />
+          <SpokenRecap key={meeting.id} meetingId={meeting.id} summary={meeting.executive_summary} />
           <button type="button" onClick={() => void removeMeeting()} disabled={deleting} className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border border-rose-200 bg-white px-3 text-xs font-semibold text-rose-700 transition hover:bg-rose-50 disabled:cursor-wait disabled:opacity-60">{deleting ? "Deleting meeting…" : "Delete meeting"}</button>
           </div>
         </div>

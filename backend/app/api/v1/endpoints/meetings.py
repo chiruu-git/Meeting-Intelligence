@@ -145,6 +145,7 @@ def get_meeting(meeting_id: int, db: Session = Depends(get_db)) -> dict[str, obj
                 "status": item.status.value,
                 "external_ticket_url": item.external_ticket_url,
                 "jira_issue_url": item.jira_issue_url,
+                "notion_page_url": item.notion_page_url,
             }
             for item in meeting.action_items
         ],

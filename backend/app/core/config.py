@@ -74,6 +74,12 @@ class Settings(BaseSettings):
 
     github_token: SecretStr | None = None
 
+    notion_api_key: SecretStr | None = None
+    notion_data_source_id: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("NOTION_DATA_SOURCE_ID", "NOTION_DATABASE_ID"),
+    )
+
     jira_base_url: str | None = None
     jira_email: str | None = None
     jira_api_token: SecretStr | None = None

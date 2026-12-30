@@ -129,6 +129,8 @@ class ActionItem(Base):
     )
     external_ticket_url: Mapped[str | None] = mapped_column(String(2048), nullable=True)
     jira_issue_url: Mapped[str | None] = mapped_column(String(2048), nullable=True)
+    notion_page_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    notion_page_url: Mapped[str | None] = mapped_column(String(2048), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utc_now
     )
